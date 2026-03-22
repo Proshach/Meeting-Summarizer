@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: summary_feedback
+    // Document ID: auto-generated
+    // Fields:
+    //   - summaryId: string (required) - Unique ID for the summary.
+    //   - rating: string (required, enum: ['up', 'down']) - User's rating.
+    //   - comment: string (optional) - User's comment.
+    //   - timestamp: timestamp (required) - When the feedback was submitted.
+    //   - userId: string (required) - The ID of the user who provided the feedback.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidRating(rating) {
+      return rating in ['up', 'down'];
+    }
+
+    function isValidSummaryFeedback(data) {
+      return hasRequiredFields(['summaryId', 'rating', 'timestamp']) &&
+             hasOnlyAllowedFields(['summaryId', 'rating', 'comment', 'timestamp', 'userId']) &&
+             data.summaryId is string && data.summaryId.size() > 0 &&
+             isValidRating(data.rating) &&
+             (data.comment == null || (data.comment is string && data.comment.size() <= 1000)) &&
+             data.timestamp is timestamp &&
+             (!('userId' in data) || (isAuthenticated() && data.userId == request.auth.uid));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /summary_feedback/{feedbackId} {
+      // Users can only read their own feedback
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+
+      // Users can create feedback even if unauthenticated
+      allow create: if isValidSummaryFeedback(request.resource.data);
+
+      // Feedback is immutable after creation
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "entities": {
+    "SummaryFeedback": {
+      "title": "Summary Feedback",
+      "description": "Feedback provided by users on generated summaries.",
+      "type": "object",
+      "properties": {
+        "summaryId": {
+          "type": "string",
+          "description": "Unique identifier for the summary being rated."
+        },
+        "rating": {
+          "type": "string",
+          "enum": ["up", "down"],
+          "description": "User's rating of the summary."
+        },
+        "comment": {
+          "type": "string",
+          "description": "Optional comment from the user."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the feedback was submitted."
+        },
+        "userId": {
+          "type": "string",
+          "description": "The ID of the user who provided the feedback."
+        }
+      },
+      "required": ["summaryId", "rating", "timestamp"]
+    }
+  },
+  "firestore": {
+    "summary_feedback": {
+      "schema": "SummaryFeedback",
+      "description": "Collection of summary feedback documents."
+    }
+  }
+}
