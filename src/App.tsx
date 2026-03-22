@@ -26,6 +26,8 @@ import {
   FileDown,
   Volume2,
   VolumeX,
+  Zap,
+  FileAudio,
   ThumbsUp,
   ThumbsDown,
   Send,
@@ -625,48 +627,42 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen bg-[#F8FAFC] py-12 px-4 sm:px-6 lg:px-8 font-sans selection:bg-indigo-100 selection:text-indigo-900">
+      <div className="max-w-4xl mx-auto space-y-10">
         {/* Header */}
-        <header className="mb-8 text-center">
+        <header className="text-center space-y-4">
           <motion.div 
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center justify-center p-3 bg-indigo-600 rounded-2xl shadow-lg shadow-indigo-200 mb-4"
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="inline-flex items-center justify-center p-3 bg-white rounded-2xl shadow-sm border border-slate-200 mb-2"
           >
-            <Sparkles className="w-8 h-8 text-white" />
+            <div className="bg-indigo-600 p-2.5 rounded-xl shadow-lg shadow-indigo-200">
+              <Zap className="w-6 h-6 text-white" />
+            </div>
           </motion.div>
-          <motion.h1 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.1 }}
-            className="text-3xl font-bold text-slate-900 tracking-tight"
-          >
-            Meeting Summarizer
-          </motion.h1>
-          <motion.p 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.2 }}
-            className="mt-2 text-slate-600 max-w-lg mx-auto"
-          >
-            Transform your multilingual meeting notes into clear, actionable summaries in any language.
-          </motion.p>
+          <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight sm:text-5xl">
+            Meeting <span className="text-indigo-600">Summarizer</span>
+          </h1>
+          <p className="text-lg text-slate-500 max-w-2xl mx-auto font-medium">
+            Transform your messy meeting notes into clear, actionable summaries in seconds.
+          </p>
         </header>
 
-        <div className="grid grid-cols-1 gap-8">
+        <div className="grid gap-10">
           {/* Input Section */}
           <motion.section 
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.3 }}
-            className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-white rounded-[2rem] shadow-xl shadow-slate-200/50 border border-slate-100 overflow-hidden"
           >
-            <div className="p-6 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-indigo-600" />
-                <h2 className="font-semibold text-slate-800">Meeting Notes</h2>
+            <div className="p-6 border-b border-slate-50 flex items-center justify-between bg-slate-50/30">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 bg-indigo-50 rounded-lg flex items-center justify-center">
+                  <FileText className="w-4 h-4 text-indigo-600" />
+                </div>
+                <h2 className="font-bold text-slate-800 tracking-tight">Input Notes</h2>
               </div>
+              
               <div className="flex items-center gap-2">
                 <input
                   type="file"
@@ -685,7 +681,7 @@ export default function App() {
                 
                 <button 
                   onClick={() => document.getElementById('import-notes')?.click()}
-                  className="text-xs font-medium text-slate-600 hover:text-indigo-600 flex items-center gap-1 px-2 py-1 rounded-md hover:bg-white border border-transparent hover:border-slate-200 transition-all"
+                  className="btn-3d-secondary flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider"
                   title="Import notes from file"
                 >
                   <FileDown className="w-3 h-3" />
@@ -695,7 +691,7 @@ export default function App() {
                 <button 
                   onClick={() => document.getElementById('import-audio')?.click()}
                   disabled={isTranscribing}
-                  className="text-xs font-medium text-slate-600 hover:text-indigo-600 flex items-center gap-1 px-2 py-1 rounded-md hover:bg-white border border-transparent hover:border-slate-200 transition-all disabled:opacity-50"
+                  className="btn-3d-secondary flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider disabled:opacity-50"
                   title="Import audio to transcribe"
                 >
                   {isTranscribing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Mic className="w-3 h-3" />}
@@ -705,7 +701,7 @@ export default function App() {
                 <button 
                   onClick={exportNotes}
                   disabled={!notes.trim()}
-                  className="text-xs font-medium text-slate-600 hover:text-indigo-600 flex items-center gap-1 px-2 py-1 rounded-md hover:bg-white border border-transparent hover:border-slate-200 transition-all disabled:opacity-50"
+                  className="btn-3d-secondary flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider disabled:opacity-50"
                   title="Export notes to file"
                 >
                   <Download className="w-3 h-3" />
@@ -716,7 +712,7 @@ export default function App() {
 
                 <button 
                   onClick={loadSample}
-                  className="text-xs font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1 px-2 py-1 rounded-md hover:bg-indigo-50 transition-colors"
+                  className="btn-3d-secondary text-indigo-600 border-indigo-100 flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider"
                 >
                   <History className="w-3 h-3" />
                   Sample
@@ -724,34 +720,38 @@ export default function App() {
               </div>
             </div>
             
-            <div className="p-6">
+            <div className="p-8">
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Paste your meeting notes, transcript, or rough jottings here... (Any language supported)"
-                className="w-full h-64 p-4 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all resize-none font-sans text-slate-700 placeholder:text-slate-400"
+                className="w-full h-72 p-6 bg-slate-50/50 border-2 border-slate-100 rounded-2xl focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 outline-none transition-all resize-none font-sans text-slate-700 placeholder:text-slate-400 text-lg leading-relaxed"
               />
               {interimTranscript && (
-                <div className="mt-2 text-sm text-indigo-500 italic animate-pulse flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full" />
+                <div className="mt-4 p-3 bg-indigo-50/50 rounded-xl text-sm text-indigo-600 italic animate-pulse flex items-center gap-3 border border-indigo-100">
+                  <div className="flex gap-1">
+                    <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce" />
+                    <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce [animation-delay:0.2s]" />
+                    <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce [animation-delay:0.4s]" />
+                  </div>
                   {interimTranscript}...
                 </div>
               )}
-              <div className="mt-2 flex justify-end">
-                <span className="text-xs text-slate-400 font-mono">
+              <div className="mt-3 flex justify-end">
+                <span className="text-xs text-slate-400 font-bold uppercase tracking-widest">
                   {notes.length.toLocaleString()} characters
                 </span>
               </div>
               
-              <div className="mt-6 flex flex-col sm:flex-row items-center gap-4">
-                <div className="relative w-full sm:w-64">
-                  <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
+              <div className="mt-8 flex flex-col sm:flex-row items-stretch gap-4">
+                <div className="relative flex-shrink-0 sm:w-64">
+                  <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
                     <Languages className="w-4 h-4 text-slate-400" />
                   </div>
                   <select
                     value={targetLang}
                     onChange={(e) => setTargetLang(e.target.value)}
-                    className="w-full pl-10 pr-10 py-2.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none appearance-none text-slate-700 font-medium cursor-pointer"
+                    className="w-full pl-12 pr-10 py-3.5 bg-white border-2 border-slate-100 rounded-2xl focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 outline-none appearance-none text-slate-700 font-bold cursor-pointer transition-all"
                   >
                     {LANGUAGES.map(lang => (
                       <option key={lang.code} value={lang.code}>
@@ -762,8 +762,7 @@ export default function App() {
                   <button
                     onClick={() => detectLanguage()}
                     disabled={isDetecting || !notes.trim()}
-                    className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-indigo-600 disabled:text-slate-200 transition-colors"
-                    title="Detect input language"
+                    className="absolute inset-y-0 right-4 flex items-center text-slate-400 hover:text-indigo-600 disabled:text-slate-200 transition-colors"
                   >
                     {isDetecting ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -777,20 +776,20 @@ export default function App() {
                   onClick={summarize}
                   disabled={isLoading || !notes.trim()}
                   className={cn(
-                    "w-full sm:flex-1 py-2.5 px-6 rounded-xl font-semibold flex items-center justify-center gap-2 transition-all shadow-md",
+                    "flex-1 py-3.5 px-8 rounded-2xl font-bold text-lg flex items-center justify-center gap-3 transition-all",
                     isLoading || !notes.trim() 
-                      ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none" 
-                      : "bg-indigo-600 text-white hover:bg-indigo-700 active:scale-[0.98] shadow-indigo-200"
+                      ? "bg-slate-100 text-slate-400 cursor-not-allowed" 
+                      : "btn-3d-primary"
                   )}
                 >
                   {isLoading ? (
                     <>
-                      <Loader2 className="w-5 h-5 animate-spin" />
+                      <Loader2 className="w-6 h-6 animate-spin" />
                       Summarizing...
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-5 h-5" />
+                      <Sparkles className="w-6 h-6" />
                       Generate Summary
                     </>
                   )}
@@ -798,51 +797,44 @@ export default function App() {
 
                 <button
                   onClick={reset}
-                  className="p-2.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+                  className="btn-3d-secondary p-3.5 rounded-2xl text-slate-400 hover:text-rose-500 hover:border-rose-100"
                   title="Clear all"
                 >
-                  <RotateCcw className="w-5 h-5" />
+                  <RotateCcw className="w-6 h-6" />
                 </button>
 
-                <div className="flex items-center gap-2 ml-auto">
+                <div className="flex items-center gap-2">
                   {voiceStatus === 'idle' ? (
                     <button
                       onClick={startListening}
-                      className="p-2.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-all flex items-center justify-center"
+                      className="btn-3d-secondary p-3.5 rounded-2xl text-slate-400 hover:text-indigo-600"
                       title="Start voice input"
                     >
-                      <Mic className="w-5 h-5" />
+                      <Mic className="w-6 h-6" />
                     </button>
                   ) : (
                     <motion.div
                       initial={{ opacity: 0, scale: 0.9 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      className="flex items-center gap-2"
+                      className="flex items-center gap-3 bg-slate-50 p-1.5 rounded-2xl border border-slate-100"
                     >
                       <span className={cn(
-                        "text-[10px] uppercase tracking-widest font-bold px-2 py-0.5 rounded-full",
-                        voiceStatus === 'listening' ? "bg-red-100 text-red-600" : "bg-amber-100 text-amber-600"
+                        "text-[10px] uppercase tracking-widest font-black px-3 py-1 rounded-xl",
+                        voiceStatus === 'listening' ? "bg-red-500 text-white" : "bg-amber-500 text-white"
                       )}>
-                        {voiceStatus === 'listening' ? 'Listening' : 'Paused'}
+                        {voiceStatus === 'listening' ? 'Live' : 'Paused'}
                       </span>
                       
                       <button
                         onClick={voiceStatus === 'listening' ? pauseListening : startListening}
-                        className={cn(
-                          "p-2 rounded-lg transition-all flex items-center justify-center",
-                          voiceStatus === 'listening' 
-                            ? "bg-amber-50 text-amber-600 hover:bg-amber-100" 
-                            : "bg-indigo-50 text-indigo-600 hover:bg-indigo-100"
-                        )}
-                        title={voiceStatus === 'listening' ? "Pause listening" : "Resume listening"}
+                        className="btn-3d-secondary p-2 rounded-xl"
                       >
                         {voiceStatus === 'listening' ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                       </button>
 
                       <button
                         onClick={stopListening}
-                        className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-all flex items-center justify-center"
-                        title="Stop listening"
+                        className="btn-3d-amber p-2 rounded-xl bg-rose-500 shadow-[0_4px_0_rgb(190,18,60)]"
                       >
                         <Square className="w-4 h-4" />
                       </button>
@@ -877,142 +869,128 @@ export default function App() {
                 exit={{ opacity: 0, scale: 0.95 }}
                 className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden"
               >
-                <div className="p-6 border-b border-slate-100 bg-indigo-50/30 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-indigo-600" />
-                    <h2 className="font-semibold text-slate-800">AI Summary</h2>
-                    <span className="text-xs text-slate-400 font-mono ml-2">
-                      ({summary.length.toLocaleString()} characters)
-                    </span>
+                <div className="p-6 border-b border-slate-50 flex items-center justify-between bg-emerald-50/30">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 bg-emerald-50 rounded-lg flex items-center justify-center">
+                      <Sparkles className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <div className="flex flex-col">
+                      <h2 className="font-bold text-slate-800 tracking-tight">AI Summary</h2>
+                      <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest">
+                        {summary.length.toLocaleString()} characters
+                      </span>
+                    </div>
                   </div>
-                    <div className="flex items-center gap-2 flex-wrap justify-end">
-                      <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 mr-1">
-                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mr-1">Speed</span>
-                        <div className="flex rounded-md overflow-hidden border border-slate-100">
-                          {[0.75, 1, 1.25, 1.5].map((speed) => (
-                            <button
-                              key={speed}
-                              onClick={() => setPlaybackSpeed(speed)}
-                              className={cn(
-                                "px-2 py-0.5 text-[10px] font-bold transition-colors border-r border-slate-100 last:border-r-0",
-                                playbackSpeed === speed 
-                                  ? "bg-indigo-600 text-white" 
-                                  : "text-slate-500 hover:bg-slate-50"
-                              )}
-                            >
-                              {speed === 1 ? 'Normal' : `${speed}x`}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      {audioBlobRef.current && (
-                        <button
-                          onClick={exportAudio}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-600 hover:bg-amber-100 transition-all border border-amber-100"
-                          title="Download Audio Summary"
-                        >
-                          <Volume2 className="w-3.5 h-3.5" />
-                          Download Audio
-                        </button>
-                      )}
-                      <div className="flex bg-white border border-slate-200 rounded-lg overflow-hidden">
+                  
+                  <div className="flex items-center gap-2 flex-wrap justify-end">
+                    {audioBlobRef.current && (
+                      <button
+                        onClick={exportAudio}
+                        className="btn-3d-amber flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider"
+                        title="Download Audio Summary"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        Audio
+                      </button>
+                    )}
+                    <div className="flex bg-slate-100 p-1 rounded-xl gap-1">
                       <button
                         onClick={() => exportSummary('md')}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 border-r border-slate-200 transition-colors"
+                        className="px-2 py-1 text-[10px] font-black text-slate-500 hover:text-indigo-600 transition-colors"
                         title="Export as Markdown"
                       >
-                        <FileDown className="w-3.5 h-3.5" />
-                        .md
+                        .MD
                       </button>
                       <button
                         onClick={() => exportSummary('txt')}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
-                        title="Export as Text"
+                        className="px-2 py-1 text-[10px] font-black text-slate-500 hover:text-indigo-600 transition-colors"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        .txt
+                        .TXT
                       </button>
                     </div>
                     <button
                       onClick={copyToClipboard}
                       className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all",
-                      copied 
-                        ? "bg-emerald-50 text-emerald-600" 
-                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                    )}
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="w-4 h-4" />
-                        Copied!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-4 h-4" />
-                        Copy
-                      </>
-                    )}
-                  </button>
-                  <button
-                    onClick={isSpeaking ? stopSpeaking : speakSummary}
-                    className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all",
-                      isSpeaking 
-                        ? "bg-indigo-50 text-indigo-600 animate-pulse" 
-                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                    )}
-                    title={isSpeaking ? "Stop listening" : "Listen to summary"}
-                  >
-                    {isSpeaking ? (
-                      <>
-                        <VolumeX className="w-4 h-4" />
-                        Stop
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="w-4 h-4" />
-                        Listen
-                      </>
-                    )}
-                  </button>
+                        "btn-3d-secondary flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider",
+                        copied && "text-emerald-600 border-emerald-100"
+                      )}
+                    >
+                      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? 'Copied' : 'Copy'}
+                    </button>
+                    <button
+                      onClick={isSpeaking ? stopSpeaking : speakSummary}
+                      className={cn(
+                        "w-10 h-10 rounded-xl flex items-center justify-center transition-all",
+                        isSpeaking 
+                          ? "bg-rose-500 text-white shadow-[0_4px_0_rgb(190,18,60)] active:translate-y-1 active:shadow-none animate-pulse" 
+                          : "btn-3d-primary"
+                      )}
+                      title={isSpeaking ? "Stop listening" : "Listen to summary"}
+                    >
+                      {isSpeaking ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                    </button>
                 </div>
               </div>
-              <div className="p-8">
-                <div className="markdown-body prose prose-slate max-w-none">
+                <div className="p-8">
+                  <div className="markdown-body prose prose-slate max-w-none prose-headings:font-bold prose-headings:tracking-tight prose-p:leading-relaxed prose-p:text-slate-600 prose-li:text-slate-600">
                     <ReactMarkdown>{summary}</ReactMarkdown>
+                  </div>
+
+                  {/* Playback Controls Panel */}
+                  <div className="mt-10 p-4 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center gap-4">
+                    <div className="flex items-center gap-2 px-3">
+                      <Zap className="w-3 h-3 text-amber-500" />
+                      <span className="text-[10px] font-black uppercase tracking-tighter text-slate-400">Speed</span>
+                    </div>
+                    <div className="flex gap-1">
+                      {[0.5, 1, 1.5, 2].map((speed) => (
+                        <button
+                          key={speed}
+                          onClick={() => setPlaybackSpeed(speed)}
+                          className={cn(
+                            "px-3 py-1.5 rounded-xl text-xs font-bold transition-all",
+                            playbackSpeed === speed
+                              ? "bg-indigo-600 text-white shadow-lg shadow-indigo-200"
+                              : "text-slate-400 hover:bg-white hover:shadow-sm"
+                          )}
+                        >
+                          {speed}x
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
                 {/* Feedback Section */}
-                <div className="p-6 bg-slate-50 border-t border-slate-100">
+                <div className="p-8 bg-slate-50/50 border-t border-slate-100">
                   <div className="max-w-2xl mx-auto">
                     {!user && authError ? (
-                      <div className="text-center py-4 space-y-3">
-                        <p className="text-sm text-slate-600">Please sign in to provide feedback</p>
+                      <div className="text-center py-6 space-y-4">
+                        <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">Sign in to provide feedback</p>
                         <button
                           onClick={signInWithGoogle}
-                          className="px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-50 transition-all flex items-center gap-2 mx-auto"
+                          className="btn-3d-secondary px-6 py-3 rounded-2xl text-sm font-bold text-slate-700 flex items-center gap-3 mx-auto"
                         >
-                          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" className="w-4 h-4" alt="Google" />
+                          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" className="w-5 h-5" alt="Google" />
                           Sign in with Google
                         </button>
                       </div>
                     ) : !feedbackSubmitted ? (
-                      <div className="space-y-4">
+                      <div className="space-y-6">
                         <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2 text-slate-600">
-                            <MessageSquare className="w-4 h-4" />
-                            <span className="text-sm font-medium">Was this summary helpful?</span>
+                          <div className="flex items-center gap-3 text-slate-800">
+                            <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm border border-slate-100">
+                              <MessageSquare className="w-4 h-4 text-indigo-600" />
+                            </div>
+                            <span className="text-sm font-bold uppercase tracking-wider">Was this summary helpful?</span>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-3">
                             <button
                               onClick={() => setFeedbackRating('up')}
                               className={cn(
-                                "p-2 rounded-lg transition-all",
-                                feedbackRating === 'up' 
-                                  ? "bg-emerald-100 text-emerald-600" 
-                                  : "bg-white border border-slate-200 text-slate-400 hover:text-emerald-600 hover:border-emerald-200"
+                                "btn-3d-secondary w-12 h-12 rounded-xl flex items-center justify-center transition-all",
+                                feedbackRating === 'up' && "bg-emerald-50 text-emerald-600 border-emerald-200 shadow-none translate-y-1"
                               )}
                             >
                               <ThumbsUp className="w-5 h-5" />
@@ -1020,10 +998,8 @@ export default function App() {
                             <button
                               onClick={() => setFeedbackRating('down')}
                               className={cn(
-                                "p-2 rounded-lg transition-all",
-                                feedbackRating === 'down' 
-                                  ? "bg-rose-100 text-rose-600" 
-                                  : "bg-white border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200"
+                                "btn-3d-secondary w-12 h-12 rounded-xl flex items-center justify-center transition-all",
+                                feedbackRating === 'down' && "bg-rose-50 text-rose-600 border-rose-200 shadow-none translate-y-1"
                               )}
                             >
                               <ThumbsDown className="w-5 h-5" />
@@ -1035,23 +1011,23 @@ export default function App() {
                           <motion.div 
                             initial={{ opacity: 0, height: 0 }}
                             animate={{ opacity: 1, height: 'auto' }}
-                            className="space-y-3"
+                            className="space-y-4"
                           >
                             <textarea
                               value={feedbackComment}
                               onChange={(e) => setFeedbackComment(e.target.value)}
                               placeholder="Any additional feedback? (optional)"
-                              className="w-full p-3 text-sm border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all resize-none h-24"
+                              className="w-full p-4 text-sm bg-white border-2 border-slate-100 rounded-2xl focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 outline-none transition-all resize-none h-28"
                             />
                             <button
                               onClick={submitFeedback}
                               disabled={isSubmittingFeedback}
-                              className="w-full py-2.5 bg-indigo-600 text-white rounded-xl font-medium hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
+                              className="btn-3d-primary w-full py-3.5 rounded-2xl font-bold flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               {isSubmittingFeedback ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <Loader2 className="w-5 h-5 animate-spin" />
                               ) : (
-                                <Send className="w-4 h-4" />
+                                <Send className="w-5 h-5" />
                               )}
                               Submit Feedback
                             </button>
@@ -1062,10 +1038,12 @@ export default function App() {
                       <motion.div 
                         initial={{ opacity: 0, scale: 0.95 }}
                         animate={{ opacity: 1, scale: 1 }}
-                        className="flex items-center justify-center gap-2 text-emerald-600 py-4"
+                        className="flex flex-col items-center justify-center gap-3 text-emerald-600 py-8"
                       >
-                        <Check className="w-5 h-5" />
-                        <span className="font-medium">Thank you for your feedback!</span>
+                        <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center">
+                          <Check className="w-6 h-6" />
+                        </div>
+                        <span className="font-bold uppercase tracking-widest text-xs">Thank you for your feedback!</span>
                       </motion.div>
                     )}
                   </div>

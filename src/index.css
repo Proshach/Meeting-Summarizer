@@ -23,4 +23,22 @@
 .markdown-body ul { @apply list-disc pl-5 mb-4 space-y-1; }
 .markdown-body ol { @apply list-decimal pl-5 mb-4 space-y-1; }
 .markdown-body strong { @apply font-semibold text-slate-900; }
-.markdown-body blockquote { @apply border-l-4 border-slate-200 pl-4 italic text-slate-600 my-4; }
+@utility btn-3d {
+  @apply relative transition-all duration-200 active:translate-y-1 active:shadow-none;
+}
+  
+@utility btn-3d-primary {
+  @apply btn-3d bg-indigo-600 text-white shadow-[0_6px_0_rgb(67,56,202)] hover:bg-indigo-700;
+}
+  
+@utility btn-3d-secondary {
+  @apply btn-3d bg-white border-2 border-slate-100 text-slate-600 shadow-[0_4px_0_rgb(241,245,249)] hover:bg-slate-50 hover:border-slate-200;
+}
+
+@utility btn-3d-emerald {
+  @apply btn-3d bg-emerald-600 text-white shadow-[0_6px_0_rgb(5,150,105)] hover:bg-emerald-700;
+}
+
+@utility btn-3d-amber {
+  @apply btn-3d bg-amber-500 text-white shadow-[0_6px_0_rgb(217,119,6)] hover:bg-amber-600;
+}
