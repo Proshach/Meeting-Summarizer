@@ -14,6 +14,14 @@ service cloud.firestore {
     //   - timestamp: timestamp (required) - When the feedback was submitted.
     //   - userId: string (required) - The ID of the user who provided the feedback.
     //
+    // Collection: summaries
+    // Document ID: auto-generated
+    // Fields:
+    //   - summary: string (required) - The generated summary text.
+    //   - notes: string (optional) - The original meeting notes.
+    //   - timestamp: timestamp (required) - When the summary was generated.
+    //   - language: string (optional) - The language code of the summary.
+    //
     // ===============================================================
 
     // ===============================================================
@@ -49,6 +57,15 @@ service cloud.firestore {
              (!('userId' in data) || (isAuthenticated() && data.userId == request.auth.uid));
     }
 
+    function isValidSummary(data) {
+      return hasRequiredFields(['summary', 'timestamp']) &&
+             hasOnlyAllowedFields(['summary', 'notes', 'timestamp', 'language']) &&
+             data.summary is string && data.summary.size() > 0 && data.summary.size() <= 100000 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 100000)) &&
+             data.timestamp is timestamp &&
+             (!('language' in data) || (data.language is string && data.language.size() <= 10));
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -63,6 +80,31 @@ service cloud.firestore {
       // Feedback is immutable after creation
       allow update: if false;
       allow delete: if false;
+    }
+
+    match /stats/global {
+      // Anyone can read global stats
+      allow read: if true;
+
+      // Anyone can increment the share count
+      allow create: if hasRequiredFields(['shareCount', 'lastUpdated']) &&
+                      request.resource.data.shareCount == 1 &&
+                      request.resource.data.lastUpdated is timestamp;
+      
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shareCount', 'lastUpdated']) &&
+                      request.resource.data.shareCount == resource.data.shareCount + 1 &&
+                      request.resource.data.lastUpdated is timestamp;
+    }
+
+    match /summaries/{summaryId} {
+      // Anyone can read a shared summary
+      allow read: if true;
+
+      // Anyone can create a summary (for sharing)
+      allow create: if isValidSummary(request.resource.data);
+
+      // Summaries are immutable
+      allow update, delete: if false;
     }
 
     // Default deny

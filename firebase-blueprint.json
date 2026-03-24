@@ -29,12 +29,61 @@
         }
       },
       "required": ["summaryId", "rating", "timestamp"]
+    },
+    "AppStats": {
+      "title": "App Stats",
+      "description": "Global statistics for the application.",
+      "type": "object",
+      "properties": {
+        "shareCount": {
+          "type": "integer",
+          "description": "Total number of times the app has been shared."
+        },
+        "lastUpdated": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the stats were last updated."
+        }
+      }
+    },
+    "Summary": {
+      "title": "Summary",
+      "description": "A generated meeting summary stored for sharing.",
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "description": "The generated summary text."
+        },
+        "notes": {
+          "type": "string",
+          "description": "The original meeting notes used to generate the summary."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the summary was generated."
+        },
+        "language": {
+          "type": "string",
+          "description": "The language code of the summary."
+        }
+      },
+      "required": ["summary", "timestamp"]
     }
   },
   "firestore": {
     "summary_feedback": {
       "schema": "SummaryFeedback",
       "description": "Collection of summary feedback documents."
+    },
+    "stats": {
+      "schema": "AppStats",
+      "description": "Collection for global application statistics."
+    },
+    "summaries": {
+      "schema": "Summary",
+      "description": "Collection of shared meeting summaries."
     }
   }
 }

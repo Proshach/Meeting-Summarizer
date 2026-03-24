@@ -4,25 +4,43 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-gold: #FFD700;
+  --color-dark-blue: #0A192F;
 }
 
 @layer base {
   body {
-    @apply font-sans bg-slate-50 text-slate-900 antialiased;
+    @apply font-sans bg-slate-50 text-slate-900 antialiased transition-colors duration-300;
+  }
+  
+  .dark body {
+    @apply bg-dark-blue text-slate-100;
   }
 }
 
 .markdown-body {
-  @apply text-slate-700 leading-relaxed;
+  @apply text-slate-700 leading-relaxed transition-colors duration-300;
+}
+
+.dark .markdown-body {
+  @apply text-slate-300;
 }
 
 .markdown-body h1 { @apply text-2xl font-bold mt-6 mb-4 text-slate-900; }
+.dark .markdown-body h1 { @apply text-gold; }
+
 .markdown-body h2 { @apply text-xl font-semibold mt-5 mb-3 text-slate-800; }
+.dark .markdown-body h2 { @apply text-amber-200; }
+
 .markdown-body h3 { @apply text-lg font-medium mt-4 mb-2 text-slate-800; }
+.dark .markdown-body h3 { @apply text-amber-100; }
+
 .markdown-body p { @apply mb-4; }
 .markdown-body ul { @apply list-disc pl-5 mb-4 space-y-1; }
 .markdown-body ol { @apply list-decimal pl-5 mb-4 space-y-1; }
 .markdown-body strong { @apply font-semibold text-slate-900; }
+.dark .markdown-body strong { @apply text-gold; }
+
 @utility btn-3d {
   @apply relative transition-all duration-200 active:translate-y-1 active:shadow-none;
 }
@@ -30,9 +48,17 @@
 @utility btn-3d-primary {
   @apply btn-3d bg-indigo-600 text-white shadow-[0_6px_0_rgb(67,56,202)] hover:bg-indigo-700;
 }
+
+.dark .btn-3d-primary {
+  @apply bg-amber-500 text-dark-blue shadow-[0_6px_0_rgb(180,130,0)] hover:bg-gold;
+}
   
 @utility btn-3d-secondary {
   @apply btn-3d bg-white border-2 border-slate-100 text-slate-600 shadow-[0_4px_0_rgb(241,245,249)] hover:bg-slate-50 hover:border-slate-200;
+}
+
+.dark .btn-3d-secondary {
+  @apply bg-slate-900 border-2 border-amber-900/50 text-amber-200 shadow-[0_4px_0_rgb(30,41,59)] hover:bg-slate-800 hover:border-gold/30;
 }
 
 @utility btn-3d-emerald {
