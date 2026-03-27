@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getDocFromServer, doc } from 'firebase/firestore';
+import { getMessaging } from 'firebase/messaging';
 import firebaseConfig from '../firebase-applet-config.json';
 
 // Initialize Firebase SDK
@@ -14,16 +15,19 @@ export const db = initializeFirestore(app, {
 }, firebaseConfig.firestoreDatabaseId);
 
 export const auth = getAuth(app);
+export const messaging = getMessaging(app);
 
 // Connection test to help diagnose configuration issues
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error("Firestore configuration error: The client is offline. Please check your Firebase settings.");
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    if (errorMessage.includes('the client is offline') || errorMessage.includes('unavailable')) {
+      console.error("Firestore configuration error: The client is offline or the backend is unreachable. Please check your network or Firebase settings.");
+    } else {
+      console.warn("Firestore connection test failed (this might be normal if the 'test/connection' doc doesn't exist):", errorMessage);
     }
-    // Other errors are ignored as this is just a connection test
   }
 }
 testConnection();

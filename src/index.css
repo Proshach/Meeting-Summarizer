@@ -42,7 +42,7 @@
 .dark .markdown-body strong { @apply text-gold; }
 
 @utility btn-3d {
-  @apply relative transition-all duration-200 active:translate-y-1 active:shadow-none;
+  @apply relative transition-all duration-200 active:translate-y-1 active:shadow-none touch-manipulation;
 }
   
 @utility btn-3d-primary {

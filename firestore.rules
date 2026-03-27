@@ -52,7 +52,7 @@ service cloud.firestore {
              hasOnlyAllowedFields(['summaryId', 'rating', 'comment', 'timestamp', 'userId']) &&
              data.summaryId is string && data.summaryId.size() > 0 &&
              isValidRating(data.rating) &&
-             (data.comment == null || (data.comment is string && data.comment.size() <= 1000)) &&
+             (!('comment' in data) || (data.comment is string && data.comment.size() <= 1000)) &&
              data.timestamp is timestamp &&
              (!('userId' in data) || (isAuthenticated() && data.userId == request.auth.uid));
     }
@@ -71,15 +71,11 @@ service cloud.firestore {
     // ===============================================================
 
     match /summary_feedback/{feedbackId} {
-      // Users can only read their own feedback
-      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
-
-      // Users can create feedback even if unauthenticated
+      // Anyone can create feedback
       allow create: if isValidSummaryFeedback(request.resource.data);
 
-      // Feedback is immutable after creation
-      allow update: if false;
-      allow delete: if false;
+      // Only the owner can read/update/delete their feedback
+      allow read, update, delete: if isOwner(resource.data.userId);
     }
 
     match /stats/global {

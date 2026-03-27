@@ -1,0 +1,7 @@
+{
+  "name": "Multilingual Meeting Summarizer",
+  "description": "Summarize meeting notes into multiple languages using AI.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

@@ -42,12 +42,16 @@ import {
   Cloud,
   Wifi,
   WifiOff,
-  Trash2
+  Trash2,
+  HelpCircle,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
 import { auth, db } from './firebase';
 import { TRANSLATIONS, UI_LANGUAGES, UiLanguage } from './translations';
+import { AuthModal } from './components/AuthModal';
+import { PermissionGuideModal } from './components/PermissionGuideModal';
 import { 
   signInAnonymously, 
   onAuthStateChanged, 
@@ -142,15 +146,68 @@ const handleFirestoreError = (error: unknown, operationType: OperationType, path
   throw new Error(JSON.stringify(errInfo));
 };
 
+import { messaging } from './firebase';
+import { getToken } from 'firebase/messaging';
+
 export default function App() {
+  const [isPermissionGuideOpen, setIsPermissionGuideOpen] = useState(false);
   const [notes, setNotes] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('meeting_notes') || '';
     }
     return '';
   });
+
+  useEffect(() => {
+    const requestNotificationPermission = async () => {
+      try {
+        // Ensure user is signed in
+        if (!auth.currentUser) {
+          try {
+            await signInAnonymously(auth);
+          } catch (err) {
+            console.warn('Anonymous sign-in failed, proceeding without it:', err);
+          }
+        }
+
+        if (!auth.currentUser) {
+          console.warn('User not authenticated, skipping FCM token registration.');
+          return;
+        }
+
+        const permission = await Notification.requestPermission();
+        if (permission === 'granted') {
+          // Manually register the service worker
+          const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+          
+          // Use the registration when getting the token
+          const token = await getToken(messaging, { 
+            vapidKey: 'BOjxxWifoVv7qgaYb5xOAyB5U634rqnGHxNcR0u5X0Jz0pi8HmILpQhwv2s9Yk_ztLrKz52PJEMSCrzO9JJKyGc',
+            serviceWorkerRegistration: registration 
+          });
+          console.log('FCM Token:', token);
+          // Store token in Firestore
+        }
+      } catch (err) {
+        console.error('Notification permission error:', err);
+      }
+    };
+    requestNotificationPermission();
+  }, []);
+
   const [targetLang, setTargetLang] = useState('auto');
   const [detectedLang, setDetectedLang] = useState<string | null>(null);
+  
+  const targetLangRef = useRef(targetLang);
+  const detectedLangRef = useRef(detectedLang);
+  
+  useEffect(() => {
+    targetLangRef.current = targetLang;
+  }, [targetLang]);
+  
+  useEffect(() => {
+    detectedLangRef.current = detectedLang;
+  }, [detectedLang]);
   const [summary, setSummary] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('meeting_summary') || '';
@@ -161,10 +218,39 @@ export default function App() {
   const [isDetecting, setIsDetecting] = useState(false);
   const isDetectingRef = useRef(false);
 
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+
+  const withAuth = (action: () => void, options: { title?: string, description?: string } = {}) => {
+    if (user && !user.isAnonymous) {
+      action();
+    } else {
+      setPendingAction(() => action);
+      setIsAuthModalOpen(true);
+    }
+  };
+
+  const handleAuthModalSignIn = async () => {
+    const provider = new GoogleAuthProvider();
+    try {
+      const result = await signInWithPopup(auth, provider);
+      setUser(result.user);
+      setAuthError(false);
+      setIsAuthModalOpen(false);
+      if (pendingAction) {
+        pendingAction();
+        setPendingAction(null);
+      }
+    } catch (err) {
+      console.error('Sign in error:', err);
+      setAuthError(true);
+    }
+  };
+
   const callGeminiWithRetry = async <T extends unknown>(
     operation: () => Promise<T>,
-    maxRetries: number = 3,
-    initialDelay: number = 1000
+    maxRetries: number = 5,
+    initialDelay: number = 2000
   ): Promise<T> => {
     let attempt = 0;
     while (attempt < maxRetries) {
@@ -192,11 +278,91 @@ export default function App() {
     throw new Error('Max retries exceeded');
   };
 
+  const [enableDiarization, setEnableDiarization] = useState(false);
+  const enableDiarizationRef = useRef(enableDiarization);
+  useEffect(() => {
+    enableDiarizationRef.current = enableDiarization;
+  }, [enableDiarization]);
+  
+  const [pendingTranscripts, setPendingTranscripts] = useState<string[]>([]);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const processingQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const hintQueueRef = useRef<string[]>([]);
+
+  const transcribeAndDiarize = async (audioBlob: Blob, hintText: string): Promise<string> => {
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    
+    const reader = new FileReader();
+    const base64Promise = new Promise<string>((resolve, reject) => {
+      reader.onloadend = () => {
+        const result = reader.result as string;
+        const base64data = result.split(',')[1];
+        resolve(base64data);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(audioBlob);
+    });
+    
+    const base64Audio = await base64Promise;
+    
+    const prompt = `Please transcribe the following audio accurately. 
+Identify and label different speakers based on voice patterns or explicit cues in the audio (e.g., Speaker A:, Speaker B:).
+Here is a rough transcript for context: "${hintText}".
+Output ONLY the diarized transcription. Do not include any other text or markdown formatting.`;
+
+    const response = await callGeminiWithRetry(() => ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: [
+        {
+          inlineData: {
+            data: base64Audio,
+            mimeType: audioBlob.type ? audioBlob.type.split(';')[0] : 'audio/webm'
+          }
+        },
+        prompt
+      ]
+    }));
+    
+    return response.text ? response.text.trim() : '';
+  };
+
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<React.ReactNode>(null);
   const [voiceStatus, setVoiceStatus] = useState<'idle' | 'listening' | 'paused'>('idle');
+  const [recordingDuration, setRecordingDuration] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return parseInt(localStorage.getItem('meeting_duration') || '0', 10);
+    }
+    return 0;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('meeting_duration', recordingDuration.toString());
+  }, [recordingDuration]);
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (voiceStatus === 'listening') {
+      interval = setInterval(() => {
+        setRecordingDuration(prev => prev + 1);
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [voiceStatus]);
+
+  const formatDuration = (seconds: number) => {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+    if (h > 0) {
+      return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+    }
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  };
   const [interimTranscript, setInterimTranscript] = useState('');
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isTtsLoading, setIsTtsLoading] = useState(false);
+  const [ttsProgress, setTtsProgress] = useState(0);
   const [showShareSuccess, setShowShareSuccess] = useState(false);
   const [shareCount, setShareCount] = useState<number | null>(null);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -209,6 +375,7 @@ export default function App() {
   const [translatedSummary, setTranslatedSummary] = useState<string | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
   const [targetTranslationLang, setTargetTranslationLang] = useState<string | null>(null);
+  const [isSharedView, setIsSharedView] = useState(false);
   const [summaryId, setSummaryId] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('meeting_summary_id') || null;
@@ -267,6 +434,73 @@ export default function App() {
   const audioBlobRef = useRef<Blob | null>(null);
   const recognitionRef = useRef<any>(null);
   const voiceStatusRef = useRef<'idle' | 'listening' | 'paused'>('idle');
+  const wakeLockRef = useRef<any>(null);
+  const silentAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    // Create a silent audio element to keep the app alive in the background on mobile devices
+    const audio = new Audio();
+    // 1 sample of silence in WAV format
+    audio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+    audio.loop = true;
+    silentAudioRef.current = audio;
+  }, []);
+
+  const requestWakeLock = useCallback(async () => {
+    try {
+      if ('wakeLock' in navigator) {
+        wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
+        console.log('Wake Lock is active');
+        
+        wakeLockRef.current.addEventListener('release', () => {
+          console.log('Wake Lock was released');
+        });
+      }
+    } catch (err: any) {
+      if (err.name === 'NotAllowedError') {
+        console.warn('Screen Wake Lock is disabled in this preview environment. To use this feature, please open the app in a new tab or deploy it.');
+      } else {
+        console.warn(`Wake Lock error: ${err.name}, ${err.message}`);
+      }
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(async () => {
+    if (wakeLockRef.current !== null) {
+      try {
+        await wakeLockRef.current.release();
+        wakeLockRef.current = null;
+        console.log('Wake Lock released manually');
+      } catch (err) {
+        console.error('Error releasing wake lock:', err);
+      }
+    }
+  }, []);
+
+  // Re-acquire wake lock if visibility changes (e.g., user switches tabs and comes back)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (wakeLockRef.current !== null && document.visibilityState === 'visible' && voiceStatus === 'listening') {
+        requestWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [voiceStatus, requestWakeLock]);
+
+  useEffect(() => {
+    if (voiceStatus === 'listening') {
+      requestWakeLock();
+      if (silentAudioRef.current) {
+        silentAudioRef.current.play().catch(e => console.warn('Silent audio play failed:', e));
+      }
+    } else {
+      releaseWakeLock();
+      if (silentAudioRef.current) {
+        silentAudioRef.current.pause();
+      }
+    }
+  }, [voiceStatus, requestWakeLock, releaseWakeLock]);
 
   useEffect(() => {
     if (darkMode) {
@@ -324,12 +558,6 @@ export default function App() {
   }, [voiceStatus]);
 
   useEffect(() => {
-    if (audioSourceRef.current) {
-      audioSourceRef.current.playbackRate.value = playbackSpeed;
-    }
-  }, [playbackSpeed]);
-
-  useEffect(() => {
     localStorage.setItem('meeting_notes', notes);
   }, [notes]);
 
@@ -339,10 +567,12 @@ export default function App() {
 
   const commitInterim = useCallback(() => {
     if (interimTranscript.trim()) {
-      setNotes(prev => {
-        const separator = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '';
-        return prev + separator + interimTranscript.trim();
-      });
+      if (!enableDiarizationRef.current) {
+        setNotes(prev => {
+          const separator = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '';
+          return prev + separator + interimTranscript.trim();
+        });
+      }
       setInterimTranscript('');
     }
   }, [interimTranscript]);
@@ -352,6 +582,10 @@ export default function App() {
     if (recognitionRef.current) {
       recognitionRef.current.onend = null; // Prevent restart
       recognitionRef.current.stop();
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+      mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
     }
     setVoiceStatus('idle');
     setInterimTranscript('');
@@ -363,15 +597,24 @@ export default function App() {
       recognitionRef.current.onend = null; // Prevent restart
       recognitionRef.current.stop();
     }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+      mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
+    }
     setVoiceStatus('paused');
     setInterimTranscript('');
   }, [commitInterim]);
 
-  const startListening = useCallback(() => {
+  const startListening = useCallback(async () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     
     if (!SpeechRecognition) {
-      setError('Voice input is not supported in your browser. Please try Chrome or Edge.');
+      setError(t('errorAudioNotSupported') || 'Voice input is not supported in your browser. Please try Chrome or Edge.');
+      return;
+    }
+
+    if (!window.isSecureContext) {
+      setError('Microphone access requires a secure connection (HTTPS). Please ensure you are accessing the app via https://');
       return;
     }
 
@@ -383,18 +626,79 @@ export default function App() {
       } catch (e) {}
     }
 
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(track => track.stop());
+    } catch (err: any) {
+      console.error('Microphone access error:', err);
+      setIsPermissionGuideOpen(true);
+      return;
+    }
+
     const recognition = new SpeechRecognition();
     recognitionRef.current = recognition;
     recognition.continuous = true;
     recognition.interimResults = true;
     
     // Use targetLang if not 'auto', otherwise use detectedLang or fallback to browser language
-    const effectiveLang = targetLang === 'auto' ? (detectedLang || 'auto') : targetLang;
+    const currentTargetLang = targetLangRef.current;
+    const currentDetectedLang = detectedLangRef.current;
+    
+    const effectiveLang = currentTargetLang === 'auto' ? (currentDetectedLang || 'auto') : currentTargetLang;
     const langToUse = effectiveLang === 'auto' 
       ? (navigator.language || 'en-US') 
       : (effectiveLang === 'en' ? 'en-US' : effectiveLang);
     
     recognition.lang = langToUse;
+
+    if (enableDiarizationRef.current) {
+      navigator.mediaDevices.getUserMedia({ audio: true })
+        .then(stream => {
+          const mediaRecorder = new MediaRecorder(stream);
+          mediaRecorderRef.current = mediaRecorder;
+          
+          mediaRecorder.ondataavailable = (e) => {
+            if (e.data.size > 0) {
+              const chunk = e.data;
+              const hintText = hintQueueRef.current.shift() || '';
+              
+              processingQueueRef.current = processingQueueRef.current.then(async () => {
+                try {
+                  const diarizedText = await transcribeAndDiarize(chunk, hintText);
+                  if (diarizedText) {
+                    setNotes(prev => {
+                      const separator = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n') ? '\n' : '';
+                      return prev + separator + diarizedText;
+                    });
+                  }
+                } catch (err) {
+                  console.error("Diarization error:", err);
+                  if (hintText) {
+                    setNotes(prev => {
+                      const separator = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '';
+                      return prev + separator + hintText;
+                    });
+                  }
+                } finally {
+                  if (hintText) {
+                    setPendingTranscripts(prev => {
+                      const newPending = [...prev];
+                      const index = newPending.indexOf(hintText);
+                      if (index > -1) newPending.splice(index, 1);
+                      return newPending;
+                    });
+                  }
+                }
+              });
+            }
+          };
+          mediaRecorder.start();
+        })
+        .catch(err => {
+          console.error("Failed to start MediaRecorder for diarization:", err);
+          setEnableDiarization(false);
+        });
+    }
 
     recognition.onstart = () => {
       setVoiceStatus('listening');
@@ -417,18 +721,30 @@ export default function App() {
       setInterimTranscript(currentInterim);
 
       if (finalTranscript) {
-        setNotes(prev => {
-          const separator = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '';
-          const newNotes = prev + separator + finalTranscript;
-          
-          // Auto-detect language if in 'auto' mode and we have enough text
-          if (targetLang === 'auto' && newNotes.length > 40 && !isDetectingRef.current) {
-            // We'll trigger detection in a separate effect or timeout to avoid state update loops
-            setTimeout(() => detectLanguage(newNotes), 100);
+        if (enableDiarizationRef.current) {
+          hintQueueRef.current.push(finalTranscript);
+          setPendingTranscripts(prev => [...prev, finalTranscript]);
+          if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+            try {
+              mediaRecorderRef.current.requestData();
+            } catch (e) {
+              setNotes(prev => {
+                const separator = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '';
+                return prev + separator + finalTranscript;
+              });
+            }
+          } else {
+            setNotes(prev => {
+              const separator = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '';
+              return prev + separator + finalTranscript;
+            });
           }
-          
-          return newNotes;
-        });
+        } else {
+          setNotes(prev => {
+            const separator = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '';
+            return prev + separator + finalTranscript;
+          });
+        }
       }
     };
 
@@ -437,7 +753,7 @@ export default function App() {
       console.log(`Speech recognition error: ${errorType}`);
       
       if (errorType === 'not-allowed' || errorType === 'service-not-allowed') {
-        setError('Microphone access denied or service unavailable. Please ensure you have granted permission in your browser settings and that you are using a secure connection (HTTPS).');
+        setIsPermissionGuideOpen(true);
         setVoiceStatus('idle');
       } else if (errorType === 'aborted') {
         // 'aborted' is often triggered by manual stop or browser interruption.
@@ -484,7 +800,7 @@ export default function App() {
       setError('Failed to start voice input.');
       setVoiceStatus('idle');
     }
-  }, [targetLang]);
+  }, [uiLang]);
 
   const translateSummary = async (langCode: string) => {
     if (isOffline) {
@@ -518,7 +834,12 @@ export default function App() {
       }
     } catch (err: any) {
       console.error('Translation error:', err);
-      setError(err.message || 'Failed to translate summary. Please try again.');
+      const errorMessage = err.message || 'Unknown error';
+      if (errorMessage.includes('429') || errorMessage.includes('RESOURCE_EXHAUSTED') || errorMessage.includes('quota')) {
+        setError('You have exceeded your Gemini API quota. Please try again later or check your billing details.');
+      } else {
+        setError(errorMessage || 'Failed to translate summary. Please try again.');
+      }
     } finally {
       setIsTranslating(false);
     }
@@ -536,13 +857,19 @@ export default function App() {
     setError(null);
     
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+      console.log('Summarizing notes. Notes length:', notes.length, 'Interim length:', interimTranscript.length);
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        throw new Error('GEMINI_API_KEY is not set');
+      }
+      const ai = new GoogleGenAI({ apiKey });
 
       const selectedLang = LANGUAGES.find(l => l.code === targetLang);
       const effectiveLangCode = targetLang === 'auto' ? (detectedLang || 'en') : targetLang;
       const langName = LANGUAGES.find(l => l.code === effectiveLangCode)?.name || 'English';
       
       const currentNotes = notes + (interimTranscript.trim() ? (notes.length > 0 ? ' ' : '') + interimTranscript.trim() : '');
+      console.log('Effective language:', langName);
 
       const response = await callGeminiWithRetry(() => ai.models.generateContent({
         model: "gemini-3-flash-preview",
@@ -562,6 +889,7 @@ export default function App() {
         ${currentNotes}`,
       }));
 
+      console.log('Gemini response received.');
       const generatedSummary = response.text || 'No summary generated.';
       setSummary(generatedSummary);
       setTranslatedSummary(null);
@@ -586,43 +914,60 @@ export default function App() {
       setFeedbackRating(null);
       setFeedbackComment('');
       setFeedbackSubmitted(false);
-    } catch (err) {
-      console.error('Summarization error:', err);
-      setError('Failed to generate summary. Please try again.');
+    } catch (err: any) {
+      console.error('Summarization failed:', err);
+      const errorMessage = err.message || 'Unknown error';
+      if (errorMessage.includes('429') || errorMessage.includes('RESOURCE_EXHAUSTED') || errorMessage.includes('quota')) {
+        setError('You have exceeded your Gemini API quota. Please try again later or check your billing details.');
+      } else {
+        setError('Failed to generate summary: ' + errorMessage);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   const submitFeedback = async () => {
-    if (isOffline) {
-      setError('You are currently offline. Submitting feedback requires an internet connection.');
-      return;
-    }
-    if (!summaryId || !feedbackRating) return;
-
-    setIsSubmittingFeedback(true);
-    try {
-      const feedbackData: any = {
-        summaryId,
-        rating: feedbackRating,
-        comment: feedbackComment,
-        timestamp: serverTimestamp(),
-      };
-
-      if (user) {
-        feedbackData.userId = user.uid;
+    withAuth(async () => {
+      if (isOffline) {
+        setError('You are currently offline. Submitting feedback requires an internet connection.');
+        return;
       }
+      if (!summaryId || !feedbackRating) return;
 
-      await addDoc(collection(db, 'summary_feedback'), feedbackData);
-      setFeedbackSubmitted(true);
-    } catch (err) {
-      console.error("Feedback error:", err);
-      setError("Failed to submit feedback. Please try again.");
-      handleFirestoreError(err, OperationType.CREATE, 'summary_feedback');
-    } finally {
-      setIsSubmittingFeedback(false);
-    }
+      setIsSubmittingFeedback(true);
+      try {
+        const feedbackData: any = {
+          summaryId,
+          rating: feedbackRating,
+          timestamp: serverTimestamp(),
+        };
+
+        if (feedbackComment.trim()) {
+          feedbackData.comment = feedbackComment.trim();
+        }
+
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          feedbackData.userId = auth.currentUser.uid;
+        }
+
+        await addDoc(collection(db, 'summary_feedback'), feedbackData);
+        setFeedbackSubmitted(true);
+      } catch (err) {
+        console.error("Feedback error:", err);
+        setError("Failed to submit feedback. Please try again.");
+        try {
+          handleFirestoreError(err, OperationType.CREATE, 'summary_feedback');
+        } catch (e) {
+          // Error is already logged by handleFirestoreError
+        }
+      } finally {
+        setIsSubmittingFeedback(false);
+      }
+    }, {
+      title: "Submit Feedback",
+      description: "Sign in to share your thoughts and help us improve."
+    });
   };
 
   const copyToClipboard = useCallback(() => {
@@ -634,44 +979,50 @@ export default function App() {
   }, [summary, translatedSummary]);
 
   const exportSummary = useCallback((format: 'txt' | 'md') => {
-    const textToExport = translatedSummary || summary;
-    if (!textToExport) return;
-    
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const langSuffix = targetTranslationLang ? `-${targetTranslationLang}` : '';
-    const filename = `meeting-summary${langSuffix}-${timestamp}.${format}`;
-    const blob = new Blob([textToExport], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }, [summary, translatedSummary, targetTranslationLang]);
+    withAuth(() => {
+      const textToExport = translatedSummary || summary;
+      if (!textToExport) return;
+      
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const langSuffix = targetTranslationLang ? `-${targetTranslationLang}` : '';
+      const filename = `meeting-summary${langSuffix}-${timestamp}.${format}`;
+      const blob = new Blob([textToExport], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }, {
+      title: "Export Summary",
+      description: "Sign in to export this summary and save it to your device."
+    });
+  }, [summary, translatedSummary, targetTranslationLang, user]);
 
   const exportNotes = useCallback(() => {
-    if (!notes) return;
-    
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const filename = `meeting-notes-${timestamp}.txt`;
-    const blob = new Blob([notes], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }, [notes]);
+    withAuth(() => {
+      if (!notes) return;
+      
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const filename = `meeting-notes-${timestamp}.txt`;
+      const blob = new Blob([notes], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }, {
+      title: "Export Notes",
+      description: "Sign in to export your notes and save them to your device."
+    });
+  }, [notes, user]);
 
   const speakSummary = async () => {
-    if (isOffline) {
-      setError('You are currently offline. Text-to-speech requires an internet connection.');
-      return;
-    }
     const textToSpeak = translatedSummary || summary;
     if (!textToSpeak || isSpeaking) return;
     
@@ -684,6 +1035,54 @@ export default function App() {
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // Remove links but keep text
       .substring(0, 3000); // Truncate to avoid timeouts/limits
 
+    if (isOffline) {
+      try {
+        // Cancel any ongoing speech
+        window.speechSynthesis.cancel();
+
+        const utterance = new SpeechSynthesisUtterance(cleanText);
+        utterance.rate = playbackSpeed;
+
+        // Try to find a good voice based on language
+        const effectiveLangCode = targetTranslationLang || targetLangRef.current;
+        if (effectiveLangCode && effectiveLangCode !== 'auto') {
+          const voices = window.speechSynthesis.getVoices();
+          const langPrefix = effectiveLangCode.split('-')[0];
+          const voice = voices.find(v => v.lang.startsWith(langPrefix));
+          if (voice) {
+            utterance.voice = voice;
+          }
+        }
+
+        utterance.onend = () => {
+          setIsSpeaking(false);
+        };
+
+        utterance.onerror = (e) => {
+          console.error('Speech synthesis error:', e);
+          setIsSpeaking(false);
+        };
+
+        window.speechSynthesis.speak(utterance);
+      } catch (err: any) {
+        console.error('TTS error:', err);
+        setError('Failed to generate offline speech. Please try again.');
+        setIsSpeaking(false);
+      }
+      return;
+    }
+
+    // Online TTS using Gemini
+    setIsTtsLoading(true);
+    setTtsProgress(0);
+
+    const progressInterval = setInterval(() => {
+      setTtsProgress(prev => {
+        if (prev >= 95) return prev;
+        return Math.min(prev + Math.random() * 15, 95);
+      });
+    }, 400);
+
     try {
       const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
       const response = await callGeminiWithRetry(() => ai.models.generateContent({
@@ -693,18 +1092,24 @@ export default function App() {
           responseModalities: [Modality.AUDIO],
           speechConfig: {
             voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Kore' },
+              prebuiltVoiceConfig: { voiceName: 'Zephyr' }, // Modern voice model
             },
           },
         },
       }));
 
+      clearInterval(progressInterval);
+      setTtsProgress(100);
+      
+      setTimeout(() => {
+        setIsTtsLoading(false);
+        setTtsProgress(0);
+      }, 500);
+
       const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (base64Audio) {
-        // Stop any existing audio
-        stopSpeaking();
+        stopSpeaking(); // Stop any existing audio
 
-        // Store blob for export
         const binaryString = atob(base64Audio);
         const len = binaryString.length;
         const bytes = new Int16Array(len / 2);
@@ -715,13 +1120,11 @@ export default function App() {
           uint8Bytes[i] = binaryString.charCodeAt(i);
           uint8Bytes[i+1] = binaryString.charCodeAt(i+1);
         }
-        
-        // Create a WAV header for the PCM data
+
         const wavHeader = createWavHeader(bytes.length * 2, 24000, 1, 16);
         const wavBlob = new Blob([wavHeader, uint8Bytes], { type: 'audio/wav' });
         audioBlobRef.current = wavBlob;
 
-        // Use Web Audio API for playback
         const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
         audioContextRef.current = audioContext;
 
@@ -748,56 +1151,18 @@ export default function App() {
         throw new Error('No audio data received.');
       }
     } catch (err: any) {
+      clearInterval(progressInterval);
       console.error('TTS error:', err);
-      setError('Failed to generate speech. This might be a temporary service issue. Please try again.');
+      const errorMessage = err.message || 'Unknown error';
+      if (errorMessage.includes('429') || errorMessage.includes('RESOURCE_EXHAUSTED') || errorMessage.includes('quota')) {
+        setError('You have exceeded your Gemini API quota. Please try again later or check your billing details.');
+      } else {
+        setError('Failed to generate high-quality speech. Please try again or go offline for basic TTS.');
+      }
       setIsSpeaking(false);
+      setIsTtsLoading(false);
+      setTtsProgress(0);
     }
-  };
-
-  const createWavHeader = (dataLength: number, sampleRate: number, numChannels: number, bitsPerSample: number) => {
-    const buffer = new ArrayBuffer(44);
-    const view = new DataView(buffer);
-
-    /* RIFF identifier */
-    view.setUint32(0, 0x52494646, false); // "RIFF"
-    /* file length */
-    view.setUint32(4, 36 + dataLength, true);
-    /* RIFF type */
-    view.setUint32(8, 0x57415645, false); // "WAVE"
-    /* format chunk identifier */
-    view.setUint32(12, 0x666d7420, false); // "fmt "
-    /* format chunk length */
-    view.setUint32(16, 16, true);
-    /* sample format (raw) */
-    view.setUint16(20, 1, true);
-    /* channel count */
-    view.setUint16(22, numChannels, true);
-    /* sample rate */
-    view.setUint32(24, sampleRate, true);
-    /* byte rate (sample rate * block align) */
-    view.setUint32(28, sampleRate * numChannels * bitsPerSample / 8, true);
-    /* block align (channel count * bytes per sample) */
-    view.setUint16(32, numChannels * bitsPerSample / 8, true);
-    /* bits per sample */
-    view.setUint16(34, bitsPerSample, true);
-    /* data chunk identifier */
-    view.setUint32(36, 0x64617461, false); // "data"
-    /* data chunk length */
-    view.setUint32(40, dataLength, true);
-
-    return buffer;
-  };
-
-  const exportAudio = () => {
-    if (!audioBlobRef.current) return;
-    const url = URL.createObjectURL(audioBlobRef.current);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `summary-audio-${new Date().getTime()}.wav`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   const importNotes = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -859,7 +1224,12 @@ export default function App() {
       }
     } catch (err: any) {
       console.error('Transcription error:', err);
-      setError('Failed to transcribe audio. Please ensure it is a supported format and under 20MB.');
+      const errorMessage = err.message || 'Unknown error';
+      if (errorMessage.includes('429') || errorMessage.includes('RESOURCE_EXHAUSTED') || errorMessage.includes('quota')) {
+        setError('You have exceeded your Gemini API quota. Please try again later or check your billing details.');
+      } else {
+        setError('Failed to transcribe audio. Please ensure it is a supported format and under 20MB.');
+      }
     } finally {
       setIsTranscribing(false);
       // Reset input
@@ -868,6 +1238,7 @@ export default function App() {
   };
 
   const stopSpeaking = () => {
+    window.speechSynthesis.cancel();
     if (audioSourceRef.current) {
       try { audioSourceRef.current.stop(); } catch (e) {}
       audioSourceRef.current = null;
@@ -879,18 +1250,52 @@ export default function App() {
     setIsSpeaking(false);
   };
 
+  const createWavHeader = (dataLength: number, sampleRate: number, numChannels: number, bitsPerSample: number) => {
+    const buffer = new ArrayBuffer(44);
+    const view = new DataView(buffer);
+    view.setUint32(0, 0x52494646, false); // "RIFF"
+    view.setUint32(4, 36 + dataLength, true);
+    view.setUint32(8, 0x57415645, false); // "WAVE"
+    view.setUint32(12, 0x666d7420, false); // "fmt "
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * numChannels * bitsPerSample / 8, true);
+    view.setUint16(32, numChannels * bitsPerSample / 8, true);
+    view.setUint16(34, bitsPerSample, true);
+    view.setUint32(36, 0x64617461, false); // "data"
+    view.setUint32(40, dataLength, true);
+    return buffer;
+  };
+
+  const exportAudio = () => {
+    if (!audioBlobRef.current) return;
+    const url = URL.createObjectURL(audioBlobRef.current);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `summary-audio-${new Date().getTime()}.wav`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+
   const reset = () => {
-    if (window.confirm('Are you sure you want to clear all notes and the summary?')) {
-      setNotes('');
-      setSummary('');
-      setTranslatedSummary(null);
-      setTargetTranslationLang(null);
-      setSummaryId(null);
-      setError(null);
-      localStorage.removeItem('meeting_notes');
-      localStorage.removeItem('meeting_summary');
-      localStorage.removeItem('meeting_summary_id');
-    }
+    setNotes('');
+    setSummary('');
+    setTranslatedSummary(null);
+    setTargetTranslationLang(null);
+    setSummaryId(null);
+    setError(null);
+    setRecordingDuration(0);
+    localStorage.removeItem('meeting_duration');
+    localStorage.removeItem('meeting_notes');
+    localStorage.removeItem('meeting_summary');
+    localStorage.removeItem('meeting_summary_id');
+    setShowResetConfirm(false);
   };
 
   const loadSample = () => {
@@ -916,17 +1321,31 @@ export default function App() {
     const idFromUrl = urlParams.get('summaryId');
     
     if (idFromUrl) {
+      setIsSharedView(true);
       const loadSummaryFromUrl = async () => {
         try {
-          const summaryDoc = await getDoc(doc(db, 'summaries', idFromUrl));
-          if (summaryDoc.exists()) {
-            const data = summaryDoc.data();
+          const response = await fetch(`/api/summary/${idFromUrl}`);
+          if (response.ok) {
+            const data = await response.json();
             setSummary(data.summary);
             setNotes(data.notes || '');
             setSummaryId(idFromUrl);
             localStorage.setItem('meeting_summary', data.summary);
             localStorage.setItem('meeting_notes', data.notes || '');
             localStorage.setItem('meeting_summary_id', idFromUrl);
+          } else {
+            console.error('Failed to fetch summary from API:', response.statusText);
+            // Fallback to direct Firestore if API fails
+            const summaryDoc = await getDoc(doc(db, 'summaries', idFromUrl));
+            if (summaryDoc.exists()) {
+              const data = summaryDoc.data();
+              setSummary(data.summary);
+              setNotes(data.notes || '');
+              setSummaryId(idFromUrl);
+              localStorage.setItem('meeting_summary', data.summary);
+              localStorage.setItem('meeting_notes', data.notes || '');
+              localStorage.setItem('meeting_summary_id', idFromUrl);
+            }
           }
         } catch (err) {
           console.error('Error loading summary from URL:', err);
@@ -937,57 +1356,62 @@ export default function App() {
   }, []);
 
   const handleShare = async () => {
-    if (isOffline) {
-      setError('You are currently offline. Sharing requires an internet connection to sync with the cloud.');
-      return;
-    }
-    const baseUrl = window.location.origin;
-    const shareUrl = summaryId ? `${baseUrl}?summaryId=${summaryId}` : baseUrl;
-    
-    const shareData = {
-      title: 'Multilingual Meeting Summarizer',
-      text: 'Check out this amazing meeting summary!',
-      url: shareUrl
-    };
+    withAuth(async () => {
+      if (isOffline) {
+        setError('You are currently offline. Sharing requires an internet connection to sync with the cloud.');
+        return;
+      }
+      const baseUrl = window.location.origin;
+      const shareUrl = summaryId ? `${baseUrl}?summaryId=${summaryId}` : baseUrl;
+      
+      const shareData = {
+        title: 'Multilingual Meeting Summarizer',
+        text: 'Check out this amazing meeting summary!',
+        url: shareUrl
+      };
 
-    try {
-      // Increment share count in Firestore
-      const statsDocRef = doc(db, 'stats', 'global');
       try {
-        const statsDoc = await getDoc(statsDocRef);
-        if (statsDoc.exists()) {
-          await updateDoc(statsDocRef, {
-            shareCount: increment(1),
-            lastUpdated: serverTimestamp()
-          });
-        } else {
-          await setDoc(statsDocRef, {
-            shareCount: 1,
-            lastUpdated: serverTimestamp()
-          });
+        // Increment share count in Firestore
+        const statsDocRef = doc(db, 'stats', 'global');
+        try {
+          const statsDoc = await getDoc(statsDocRef);
+          if (statsDoc.exists()) {
+            await updateDoc(statsDocRef, {
+              shareCount: increment(1),
+              lastUpdated: serverTimestamp()
+            });
+          } else {
+            await setDoc(statsDocRef, {
+              shareCount: 1,
+              lastUpdated: serverTimestamp()
+            });
+          }
+        } catch (dbErr) {
+          console.error('Failed to update share count:', dbErr);
         }
-      } catch (dbErr) {
-        console.error('Failed to update share count:', dbErr);
-      }
 
-      if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
-        await navigator.share(shareData);
-      } else {
-        await navigator.clipboard.writeText(shareData.url);
-        setShowShareSuccess(true);
-        setTimeout(() => setShowShareSuccess(false), 2000);
+        if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
+          await navigator.share(shareData);
+        } else {
+          await navigator.clipboard.writeText(shareData.url);
+          setShowShareSuccess(true);
+          setTimeout(() => setShowShareSuccess(false), 2000);
+        }
+      } catch (err) {
+        console.error('Error sharing:', err);
+        // Fallback to clipboard if share fails or is cancelled
+        try {
+          await navigator.clipboard.writeText(shareData.url);
+          setShowShareSuccess(true);
+          setTimeout(() => setShowShareSuccess(false), 2000);
+        } catch (clipErr) {
+          console.error('Clipboard fallback failed:', clipErr);
+        }
       }
-    } catch (err) {
-      console.error('Error sharing:', err);
-      // Fallback to clipboard if share fails or is cancelled
-      try {
-        await navigator.clipboard.writeText(shareData.url);
-        setShowShareSuccess(true);
-        setTimeout(() => setShowShareSuccess(false), 2000);
-      } catch (clipErr) {
-        console.error('Clipboard fallback failed:', clipErr);
-      }
-    }
+    }, {
+      title: "Share Summary",
+      description: "Sign in to share this summary and track its reach."
+    });
   };
 
   const detectLanguage = async (textToDetect?: string) => {
@@ -1042,13 +1466,13 @@ export default function App() {
         
         if (detectedCode && LANGUAGES.some(l => l.code === detectedCode)) {
           setDetectedLang(detectedCode);
-          if (targetLang === 'auto') {
+          if (targetLangRef.current === 'auto') {
             setTargetLang(detectedCode);
           }
           
           // If we were recording in auto mode and detected a specific language,
           // restart recognition with the correct language for better accuracy
-          if (targetLang === 'auto' && voiceStatusRef.current === 'listening') {
+          if (targetLangRef.current === 'auto' && voiceStatusRef.current === 'listening') {
             stopListening();
             setTimeout(startListening, 500);
           }
@@ -1056,8 +1480,12 @@ export default function App() {
       } catch (parseErr) {
         console.error('Failed to parse detection result:', parseErr);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Language detection error:', err);
+      const errorMessage = err.message || 'Unknown error';
+      if (errorMessage.includes('429') || errorMessage.includes('RESOURCE_EXHAUSTED') || errorMessage.includes('quota')) {
+        console.warn('Language detection skipped due to quota limits.');
+      }
     } finally {
       setIsDetecting(false);
       isDetectingRef.current = false;
@@ -1080,7 +1508,76 @@ export default function App() {
       "min-h-screen py-12 px-4 sm:px-6 lg:px-8 font-sans transition-colors duration-300",
       darkMode ? "bg-dark-blue selection:bg-amber-900/30 selection:text-amber-200" : "bg-[#F8FAFC] selection:bg-indigo-100 selection:text-indigo-900"
     )}>
+      {/* Help Button */}
+      <button
+        onClick={() => setIsPermissionGuideOpen(true)}
+        className={cn(
+          "fixed top-6 right-6 p-3 rounded-full shadow-lg transition-all z-50",
+          darkMode ? "bg-slate-800 text-gold hover:bg-slate-700" : "bg-white text-indigo-600 hover:bg-indigo-50"
+        )}
+        title={t('howToUse')}
+      >
+        <HelpCircle className="w-6 h-6" />
+      </button>
+
+      {/* Guide Modal */}
       <AnimatePresence>
+        {isPermissionGuideOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsPermissionGuideOpen(false)}
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={cn(
+                "relative w-full max-w-2xl p-8 rounded-3xl shadow-2xl overflow-y-auto max-h-[80vh]",
+                darkMode ? "bg-slate-900 text-amber-50" : "bg-white text-slate-800"
+              )}
+            >
+              <button
+                onClick={() => setIsPermissionGuideOpen(false)}
+                className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-500/20"
+              >
+                <X className="w-6 h-6" />
+              </button>
+              <h2 className="text-3xl font-black mb-6 uppercase tracking-tighter">{t('howToUse')}</h2>
+              
+              <div className="space-y-6 text-sm leading-relaxed">
+                <div className="markdown-body">
+                  <ReactMarkdown>
+                    {t('helpGuide')}
+                  </ReactMarkdown>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {!window.isSecureContext && (
+          <motion.div
+            initial={{ y: -100 }}
+            animate={{ y: 0 }}
+            exit={{ y: -100 }}
+            className="fixed top-0 left-0 right-0 z-[60] bg-amber-500 text-white py-2 px-4 text-center text-xs font-black uppercase tracking-[0.2em] shadow-lg flex items-center justify-center gap-3"
+          >
+            <Info className="w-4 h-4" />
+            Secure Connection Required (HTTPS) for Voice Features
+            <button 
+              onClick={() => window.location.href = window.location.href.replace('http://', 'https://')}
+              className="ml-4 px-3 py-1 bg-white/20 hover:bg-white/30 rounded-full transition-colors border border-white/30"
+            >
+              Switch to HTTPS
+            </button>
+          </motion.div>
+        )}
         {isOffline && (
           <motion.div
             initial={{ y: -100 }}
@@ -1272,12 +1769,17 @@ export default function App() {
                       voiceStatus === 'listening' ? "bg-red-500" : "bg-amber-500"
                     )} />
                   </div>
-                  <span className={cn(
-                    "text-base uppercase tracking-[0.3em] font-black",
+                  <div className={cn(
+                    "flex items-center gap-3",
                     darkMode ? "text-white" : "text-slate-900"
                   )}>
-                    {voiceStatus === 'listening' ? t('recordingLive') : t('meetingPaused')}
-                  </span>
+                    <span className="text-base uppercase tracking-[0.3em] font-black">
+                      {voiceStatus === 'listening' ? t('recordingLive') : t('meetingPaused')}
+                    </span>
+                    <span className="font-mono text-lg tracking-normal opacity-80">
+                      {formatDuration(recordingDuration)}
+                    </span>
+                  </div>
                 </div>
                 
                 <div className="flex items-center gap-4 pr-4">
@@ -1396,6 +1898,18 @@ export default function App() {
                   </button>
 
                   <button 
+                    onClick={() => setShowResetConfirm(true)}
+                    className={cn(
+                      "btn-3d-secondary flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-colors",
+                      darkMode ? "text-rose-400 border-rose-900/20" : "text-rose-500 border-rose-100"
+                    )}
+                    title="Clear everything"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span className="hidden sm:inline">Reset</span>
+                  </button>
+
+                  <button 
                     onClick={() => setIsInputCollapsed(!isInputCollapsed)}
                     className="btn-3d-secondary p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 transition-colors"
                     title={isInputCollapsed ? t('expand') : t('collapse')}
@@ -1416,6 +1930,88 @@ export default function App() {
                   className="overflow-hidden"
                 >
                   <div className="p-8">
+                    {/* Language Selection - Moved here for Task 2 */}
+                    <div className="mb-6 flex flex-col sm:flex-row items-center gap-4">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-400">
+                        <Languages className="w-4 h-4" />
+                        <span>{t('targetLanguage') || 'Output Language'}:</span>
+                      </div>
+                      <div className="relative flex-1 max-w-xs">
+                        <select
+                          value={targetLang}
+                          onChange={(e) => {
+                            setTargetLang(e.target.value);
+                            if (e.target.value !== 'auto') {
+                              setDetectedLang(null);
+                            }
+                          }}
+                          className={cn(
+                            "w-full pl-4 pr-10 py-2 border-2 rounded-xl outline-none appearance-none font-bold cursor-pointer transition-all text-sm",
+                            darkMode 
+                              ? "bg-slate-900 border-amber-900/20 focus:ring-amber-500/10 focus:border-gold text-amber-100" 
+                              : "bg-white border-slate-100 focus:ring-indigo-500/10 focus:border-indigo-500 text-slate-700"
+                          )}
+                        >
+                          {LANGUAGES.map(lang => (
+                            <option key={lang.code} value={lang.code}>
+                              {lang.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="absolute inset-y-0 right-3 flex items-center pointer-events-none">
+                          <ChevronDown className="w-4 h-4 text-slate-400" />
+                        </div>
+                      </div>
+                      
+                      <button
+                        onClick={() => detectLanguage()}
+                        disabled={isDetecting || !notes.trim()}
+                        className={cn(
+                          "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-widest transition-colors border-2",
+                          darkMode 
+                            ? "bg-slate-900 border-amber-900/20 text-amber-900/50 hover:text-gold hover:border-gold/30" 
+                            : "bg-white border-slate-100 text-slate-400 hover:text-indigo-600 hover:border-indigo-100"
+                        )}
+                      >
+                        {isDetecting ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Search className="w-3 h-3" />
+                        )}
+                        {t('detect') || 'Detect'}
+                      </button>
+
+                      {detectedLang && (
+                        <div className={cn(
+                          "text-[10px] font-black uppercase tracking-widest flex items-center gap-1 animate-in fade-in slide-in-from-left-1",
+                          darkMode ? "text-gold/60" : "text-indigo-500/60"
+                        )}>
+                          <Sparkles className="w-2.5 h-2.5" />
+                          {t('detected')}: {LANGUAGES.find(l => l.code === detectedLang)?.name}
+                        </div>
+                      )}
+                    </div>
+                    
+                    {/* Speaker Diarization Toggle */}
+                    <div className="mb-6 flex items-center gap-3">
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input 
+                          type="checkbox" 
+                          className="sr-only peer" 
+                          checked={enableDiarization}
+                          onChange={(e) => setEnableDiarization(e.target.checked)}
+                        />
+                        <div className={cn(
+                          "w-11 h-6 rounded-full peer peer-focus:ring-4 transition-all",
+                          darkMode ? "bg-slate-700 peer-focus:ring-amber-900/30 peer-checked:bg-gold" : "bg-slate-200 peer-focus:ring-indigo-300 peer-checked:bg-indigo-600",
+                          "after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full peer-checked:after:border-white"
+                        )}></div>
+                        <span className={cn("ml-3 text-xs font-bold uppercase tracking-widest", darkMode ? "text-amber-100" : "text-slate-500")}>
+                          Identify Speakers (AI)
+                        </span>
+                      </label>
+                    </div>
+
                     <textarea
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
@@ -1427,19 +2023,23 @@ export default function App() {
                           : "bg-slate-50/50 border-slate-100 focus:ring-indigo-500/10 focus:border-indigo-500 text-slate-700 placeholder:text-slate-400"
                       )}
                     />
-                    {interimTranscript && (
+                    {pendingTranscripts.length > 0 && (
                       <div className={cn(
-                        "mt-4 p-3 rounded-xl text-sm italic animate-pulse flex items-center gap-3 border transition-colors",
+                        "mt-4 p-3 rounded-xl text-sm italic animate-pulse flex flex-col gap-2 border transition-colors",
                         darkMode 
                           ? "bg-amber-500/5 text-gold border-amber-900/20" 
                           : "bg-indigo-50/50 text-indigo-600 border-indigo-100"
                       )}>
-                        <div className="flex gap-1">
-                          <span className={cn("w-1.5 h-1.5 rounded-full animate-bounce", darkMode ? "bg-gold" : "bg-indigo-500")} />
-                          <span className={cn("w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0.2s]", darkMode ? "bg-gold" : "bg-indigo-500")} />
-                          <span className={cn("w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0.4s]", darkMode ? "bg-gold" : "bg-indigo-500")} />
-                        </div>
-                        {interimTranscript}...
+                        {pendingTranscripts.map((pt, i) => (
+                          <div key={i} className="flex items-center gap-3">
+                            <div className="flex gap-1">
+                              <span className={cn("w-1.5 h-1.5 rounded-full animate-bounce", darkMode ? "bg-gold" : "bg-indigo-500")} />
+                              <span className={cn("w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0.2s]", darkMode ? "bg-gold" : "bg-indigo-500")} />
+                              <span className={cn("w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0.4s]", darkMode ? "bg-gold" : "bg-indigo-500")} />
+                            </div>
+                            <span className="opacity-70">Identifying speakers:</span> {pt}...
+                          </div>
+                        ))}
                       </div>
                     )}
                     <div className="mt-3 flex justify-between items-center">
@@ -1464,7 +2064,11 @@ export default function App() {
                       </div>
                       {notes.length > 0 && (
                         <button 
-                          onClick={() => setNotes('')}
+                          onClick={() => {
+                            setNotes('');
+                            setRecordingDuration(0);
+                            localStorage.removeItem('meeting_duration');
+                          }}
                           className={cn(
                             "text-xs font-bold uppercase tracking-widest transition-colors",
                             darkMode ? "text-amber-900/50 hover:text-rose-400" : "text-slate-400 hover:text-rose-500"
@@ -1476,56 +2080,6 @@ export default function App() {
                     </div>
                     
                     <div className="mt-8 flex flex-col sm:flex-row items-stretch gap-4">
-                      <div className="relative flex-shrink-0 sm:w-64">
-                        <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-                          <Languages className="w-4 h-4 text-slate-400" />
-                        </div>
-                        <select
-                          value={targetLang}
-                          onChange={(e) => {
-                            setTargetLang(e.target.value);
-                            if (e.target.value !== 'auto') {
-                              setDetectedLang(null);
-                            }
-                          }}
-                          className={cn(
-                            "w-full pl-12 pr-10 py-3.5 border-2 rounded-2xl outline-none appearance-none font-bold cursor-pointer transition-all",
-                            darkMode 
-                              ? "bg-slate-900 border-amber-900/20 focus:ring-amber-500/10 focus:border-gold text-amber-100" 
-                              : "bg-white border-slate-100 focus:ring-indigo-500/10 focus:border-indigo-500 text-slate-700"
-                          )}
-                        >
-                          {LANGUAGES.map(lang => (
-                            <option key={lang.code} value={lang.code}>
-                              Output: {lang.name}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          onClick={() => detectLanguage()}
-                          disabled={isDetecting || !notes.trim()}
-                          className={cn(
-                            "absolute inset-y-0 right-4 flex items-center transition-colors",
-                            darkMode ? "text-amber-900/50 hover:text-gold" : "text-slate-400 hover:text-indigo-600"
-                          )}
-                        >
-                          {isDetecting ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Search className="w-4 h-4" />
-                          )}
-                        </button>
-                        {detectedLang && (
-                          <div className={cn(
-                            "absolute -top-6 left-2 text-[10px] font-black uppercase tracking-widest flex items-center gap-1 animate-in fade-in slide-in-from-bottom-1",
-                            darkMode ? "text-gold/60" : "text-indigo-500/60"
-                          )}>
-                            <Sparkles className="w-2.5 h-2.5" />
-                            {t('detected')}: {LANGUAGES.find(l => l.code === detectedLang)?.name}
-                          </div>
-                        )}
-                      </div>
-
                       <button
                         onClick={summarize}
                         disabled={isLoading || !notes.trim() || isOffline}
@@ -1638,6 +2192,19 @@ export default function App() {
                         <span className="hidden sm:inline">{t('audio')}</span>
                       </button>
                     )}
+                    {isSharedView && (
+                      <button
+                        onClick={() => exportSummary('txt')}
+                        className={cn(
+                          "btn-3d-primary flex items-center gap-2 px-4 py-1.5 rounded-xl text-[10px] sm:text-xs font-bold uppercase tracking-wider",
+                          darkMode ? "bg-amber-500 text-dark-blue" : "bg-indigo-600 text-white"
+                        )}
+                        title="Download Summary"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Download</span>
+                      </button>
+                    )}
                     <div className={cn(
                       "flex p-1 rounded-xl gap-1 transition-colors",
                       darkMode ? "bg-slate-950" : "bg-slate-100"
@@ -1693,15 +2260,44 @@ export default function App() {
                       </button>
                     <button
                       onClick={isSpeaking ? stopSpeaking : speakSummary}
+                      disabled={isTtsLoading}
                       className={cn(
-                        "w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0",
+                        "h-10 px-6 rounded-xl flex items-center justify-center gap-3 transition-all shrink-0 font-bold uppercase tracking-widest text-xs",
                         isSpeaking 
                           ? "bg-rose-500 text-white shadow-[0_4px_0_rgb(190,18,60)] active:translate-y-1 active:shadow-none animate-pulse" 
-                          : "btn-3d-primary"
+                          : isTtsLoading 
+                            ? "bg-slate-100 text-slate-400 cursor-not-allowed border-2 border-slate-200"
+                            : "btn-3d-primary"
                       )}
                       title={isSpeaking ? "Stop listening" : "Listen to summary"}
                     >
-                      {isSpeaking ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                      {isTtsLoading ? (
+                        <>
+                          <div className="relative w-5 h-5">
+                            <svg className="w-full h-full" viewBox="0 0 24 24">
+                              <circle className="text-slate-200" strokeWidth="3" stroke="currentColor" fill="transparent" r="10" cx="12" cy="12" />
+                              <circle 
+                                className="text-indigo-500 transition-all duration-300" 
+                                strokeWidth="3" 
+                                strokeDasharray={2 * Math.PI * 10}
+                                strokeDashoffset={2 * Math.PI * 10 * (1 - ttsProgress / 100)}
+                                strokeLinecap="round" 
+                                stroke="currentColor" 
+                                fill="transparent" 
+                                r="10" 
+                                cx="12" 
+                                cy="12" 
+                              />
+                            </svg>
+                          </div>
+                          <span>{Math.round(ttsProgress)}%</span>
+                        </>
+                      ) : (
+                        <>
+                          {isSpeaking ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                          <span>{isSpeaking ? t('stop') || 'Stop' : t('listen') || 'Listen'}</span>
+                        </>
+                      )}
                     </button>
                 </div>
               </div>
@@ -1821,6 +2417,34 @@ export default function App() {
                       ))}
                     </div>
                   </div>
+
+                  {/* Big Download Button for Shared View */}
+                  {isSharedView && (
+                    <div className="mt-8 flex flex-col sm:flex-row justify-center gap-4">
+                      <button
+                        onClick={() => exportSummary('txt')}
+                        className={cn(
+                          "btn-3d-primary flex items-center justify-center gap-3 w-full sm:w-auto px-8 py-4 rounded-2xl text-sm font-black uppercase tracking-widest transition-all",
+                          darkMode ? "bg-amber-500 text-dark-blue shadow-amber-500/20 hover:shadow-amber-500/40" : "bg-indigo-600 text-white shadow-indigo-600/20 hover:shadow-indigo-600/40"
+                        )}
+                      >
+                        <Download className="w-5 h-5" />
+                        Download Summary
+                      </button>
+                      {notes && (
+                        <button
+                          onClick={exportNotes}
+                          className={cn(
+                            "btn-3d-secondary flex items-center justify-center gap-3 w-full sm:w-auto px-8 py-4 rounded-2xl text-sm font-black uppercase tracking-widest transition-all",
+                            darkMode ? "text-amber-500 border-amber-900/50 hover:bg-slate-900" : "text-indigo-600 border-indigo-100 hover:bg-white"
+                          )}
+                        >
+                          <FileDown className="w-5 h-5" />
+                          Download Notes
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Feedback Section */}
@@ -1941,7 +2565,63 @@ export default function App() {
         </div>
 
         {/* Footer Info */}
-        <footer className={cn(
+        {/* Reset Confirmation Modal */}
+      <AnimatePresence>
+        {showResetConfirm && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowResetConfirm(false)}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className={cn(
+                "relative w-full max-w-md p-8 rounded-[2.5rem] border-2 shadow-2xl",
+                darkMode ? "bg-slate-900 border-amber-900/30" : "bg-white border-slate-100"
+              )}
+            >
+              <div className="flex items-center gap-4 mb-6">
+                <div className="w-12 h-12 rounded-2xl bg-rose-500/10 flex items-center justify-center">
+                  <Trash2 className="w-6 h-6 text-rose-500" />
+                </div>
+                <div>
+                  <h3 className={cn("text-xl font-bold", darkMode ? "text-white" : "text-slate-900")}>
+                    Clear Everything?
+                  </h3>
+                  <p className={cn("text-sm", darkMode ? "text-slate-400" : "text-slate-500")}>
+                    This will permanently delete your current notes and summary.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex gap-4">
+                <button
+                  onClick={() => setShowResetConfirm(false)}
+                  className={cn(
+                    "flex-1 py-3.5 rounded-2xl font-bold transition-all",
+                    darkMode ? "bg-slate-800 text-white hover:bg-slate-700" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  )}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={reset}
+                  className="flex-1 py-3.5 rounded-2xl font-bold bg-rose-500 text-white shadow-[0_4px_0_rgb(190,18,60)] hover:translate-y-[2px] hover:shadow-[0_2px_0_rgb(190,18,60)] active:translate-y-[4px] active:shadow-none transition-all"
+                >
+                  Yes, Clear All
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <footer className={cn(
           "mt-16 pb-12 text-center space-y-4 transition-colors",
           darkMode ? "text-slate-500" : "text-slate-400"
         )}>
@@ -1961,6 +2641,60 @@ export default function App() {
             © {new Date().getFullYear()} • {t('footerTagline')}
           </p>
         </footer>
+
+        {/* Floating Subtitle Bar */}
+        <AnimatePresence>
+          {(voiceStatus === 'listening' && interimTranscript) && (
+            <motion.div
+              initial={{ opacity: 0, y: 50 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 50 }}
+              className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[90%] max-w-3xl z-50 pointer-events-none"
+            >
+              <div className={cn(
+                "px-6 py-4 rounded-2xl shadow-2xl backdrop-blur-md border",
+                darkMode 
+                  ? "bg-slate-900/90 border-amber-500/30 text-amber-50" 
+                  : "bg-white/90 border-indigo-500/30 text-slate-800"
+              )}>
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="flex gap-1">
+                    <span className={cn("w-2 h-2 rounded-full animate-bounce", darkMode ? "bg-gold" : "bg-indigo-500")} />
+                    <span className={cn("w-2 h-2 rounded-full animate-bounce [animation-delay:0.2s]", darkMode ? "bg-gold" : "bg-indigo-500")} />
+                    <span className={cn("w-2 h-2 rounded-full animate-bounce [animation-delay:0.4s]", darkMode ? "bg-gold" : "bg-indigo-500")} />
+                  </div>
+                  <span className={cn(
+                    "text-xs font-bold uppercase tracking-widest",
+                    darkMode ? "text-gold" : "text-indigo-600"
+                  )}>
+                    {t('liveSubtitles')}
+                  </span>
+                </div>
+                <p className="text-lg sm:text-xl font-medium leading-relaxed">
+                  {interimTranscript}
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AuthModal 
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onSignIn={handleAuthModalSignIn}
+          onContinueAsGuest={() => {
+            setIsAuthModalOpen(false);
+            if (pendingAction) {
+              pendingAction();
+              setPendingAction(null);
+            }
+          }}
+          darkMode={darkMode}
+        />
+        <PermissionGuideModal 
+          isOpen={isPermissionGuideOpen} 
+          onClose={() => setIsPermissionGuideOpen(false)} 
+        />
       </div>
     </div>
   );

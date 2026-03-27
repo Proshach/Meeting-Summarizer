@@ -1,7 +1,5 @@
 {
-  "name": "Multilingual Meeting Summarizer",
-  "description": "Summarize meeting notes into multiple languages using AI.",
-  "requestFramePermissions": [
-    "microphone"
-  ]
+  "name": "Meeting Summarizer",
+  "description": "An AI-powered meeting summarizer that records, transcribes, and summarizes meetings in real-time.",
+  "requestFramePermissions": ["camera", "microphone", "geolocation", "screen-wake-lock"]
 }
